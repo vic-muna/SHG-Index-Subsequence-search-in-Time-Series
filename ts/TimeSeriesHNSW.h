@@ -27,10 +27,12 @@ public:
 
     unsigned int maxFixLevel_{0}; // base layer in HNSW is layer0
     unsigned int k_{4}; // for determining amount of layers
+
+    size_t size_links_per_element_{0};
     TimeSeriesSpace *ts_space_;
     size_t window_size_;
     char *data_rep_memory_{nullptr};
-    size_t size_links_per_element_{0};
+    
     int maxlevel_{-1};
     int enterpoint_node_{-1};
     size_t max_elements_{0};
@@ -483,7 +485,6 @@ public:
 
         int previous_level_pos = 0;
 
-        //TODO: understand wtf is going on here
         for(int cur_lev = 1; cur_lev <= maxFixLevel_; cur_lev++){
             int previous_level_size = getDatasizeLevel(cur_lev-1);
 
@@ -517,7 +518,7 @@ public:
             memcpy(data_rep_memory_ + window_idx * data_rep_size_ * sizeof(float), rep.data(), rep.size() * sizeof(float));
         }
         
-        if (curlevel) {
+        if (curlevel) {     // sets the memory for all links for the node if the node is higher than level 0
             linkLists_[window_idx] = (char *) malloc(size_links_per_element_ * curlevel + 1);
             if (linkLists_[window_idx] == nullptr)
                 throw std::runtime_error("Not enough memory: addPoint failed to allocate linklist");
@@ -570,7 +571,7 @@ public:
                     throw std::runtime_error("Level error");
 
                 std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> top_candidates = searchBaseLayer(
-                        currObj, window_idx, level);
+                        currObj, window_idx, level);        // does a beam-search and saves the closest values in a max-heap. Unique each level.
 
                 currObj = mutuallyConnectNewElement(window_idx, top_candidates, level, false);
             }
