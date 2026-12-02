@@ -24,21 +24,19 @@ public:
     TimeSeriesSpace *ts_space_; 
     size_t window_size_;
 
-    size_t size_links_per_element_{0};  // saves memory requirement for a singular node/window in level >0
-    size_t size_data_per_element_{0};   // saves memory requirement for a singular node/window in level 0
+    size_t size_links_per_element_{0};  // saves memory requirement for a singular node/window in level >0 (num of neighbours, list of neighbours)
+    size_t size_data_per_element_{0};   // saves memory requirement for a singular node/window in level 0 (num of neighbours, list of neighbours)
+
     char *data_rep_memory_{nullptr};    // saves the level >0 compressed PAA values for all nodes/windows
     char *level0_memory_{nullptr};      // level0_memory_ saves the level 0 id + neighbor list of each window contiguously
     char **linkLists_{nullptr};         // array of pointers to dynamically add memory for id's + neighbors to nodes that get places higher than level 0
 
     size_t data_rep_size_{0};   // The total number of floats needed to store all compressed upper levels (Level 1 up to maxFixLevel_) for a single window.
 
-    unsigned int maxFixLevel_{0};   // base layer in HNSW is layer0
-    unsigned int k_{4};             // for determining amount of layers
+    unsigned int maxFixLevel_{0};   // tracks highest available level, base layer in HNSW is layer 0
+    unsigned int k_{4};             // determines the compression multiplier for windows, also for determining amount of layers
 
-
-
-    size_t M_{0};       
-    size_t maxM_{0};    // maximum number of nodes in level >0
+    size_t M_{0};       // maximum number of nodes in level >0
     size_t maxM0_{0};   // maximum number of nodes in level 0
     
     int maxlevel_{-1};
@@ -69,7 +67,6 @@ public:
         window_size_ = window_size;
         max_elements_ = num_windows;
         M_ = M;
-        maxM_ = M;
         maxM0_ = M * 2;
         ef_construction_ = ef_construction;
         level_generator_.seed(random_seed);
@@ -384,7 +381,7 @@ public:
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> &top_candidates,
         int level,
         bool isUpdate) {
-        size_t Mcurmax = level ? maxM_ : maxM0_;
+        size_t Mcurmax = level ? M_ : maxM0_;
 
         getNeighborsByHeuristic2(top_candidates, M_, level);
 
