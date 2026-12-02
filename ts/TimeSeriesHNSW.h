@@ -18,22 +18,25 @@ typedef unsigned int linklistsizeint;
 template<typename dist_t>
 class TimeSeriesHNSW : public hnswlib::AlgorithmInterface<dist_t>{
 public:
-    using tableint = unsigned int;
+    using tableint = unsigned int;      // refers to ID's of windows
 
     static const unsigned char DELETE_MARK = 0x01;
 
-    char *level0_memory_{nullptr};
-    size_t size_data_per_element_{0};
+    TimeSeriesSpace *ts_space_; 
+    size_t window_size_;
+
+    size_t size_links_per_element_{0};  // saves memory requirement for a singular node/window in level >0
+    size_t size_data_per_element_{0};   // saves memory requirement for a singular node/window in level 0
+    char *data_rep_memory_{nullptr};    // saves the level >0 compressed PAA values for all nodes/windows
+    char *level0_memory_{nullptr};      // level0_memory_ saves the level 0 id + neighbor list of each window contiguously
+    char **linkLists_{nullptr};         // array of pointers to dynamically add memory for id's + neighbors to nodes that get places higher than level 0
 
     size_t data_rep_size_{0};   // The total number of floats needed to store all compressed upper levels (Level 1 up to maxFixLevel_) for a single window.
 
-    unsigned int maxFixLevel_{0}; // base layer in HNSW is layer0
-    unsigned int k_{4}; // for determining amount of layers
+    unsigned int maxFixLevel_{0};   // base layer in HNSW is layer0
+    unsigned int k_{4};             // for determining amount of layers
 
-    size_t size_links_per_element_{0};
-    TimeSeriesSpace *ts_space_;
-    size_t window_size_;
-    char *data_rep_memory_{nullptr};
+
 
     size_t M_{0};       
     size_t maxM_{0};    // maximum number of nodes in level >0
@@ -46,7 +49,7 @@ public:
     size_t offsetLevel0_{0};
     size_t label_offset_{0};
     
-    char **linkLists_{nullptr};
+    
 
     std::default_random_engine level_generator_;
     double mult_{0.0}; // for random number/level generation
@@ -85,25 +88,25 @@ public:
             data_rep_size_+=dim;
         }
 
-        size_data_per_element_ = sizeof(unsigned int) + maxM0_ * sizeof(int);
+        // consists of number neighbours (unsigned int) and array of neighbor id's for levels >0 (M * tableint)
+        size_links_per_element_ = sizeof(unsigned int) + M * sizeof(tableint);
 
+        // consists of number neighbours (unsigned int) and array of neighbor id's for level 0 (maxM0_ * tableint)
+        size_data_per_element_ = sizeof(unsigned int) + maxM0_ * sizeof(tableint);
         level0_memory_ = (char *) malloc(num_windows * size_data_per_element_);
         if (level0_memory_ == nullptr) {
-                throw std::runtime_error("Not enough memory for Level 0");
+            throw std::runtime_error("Not enough memory for Level 0");
         }
         
+        // array of pointers to allocate dynamic space for ID's and neighbor lists for nodes above level 0
         linkLists_ = (char **) malloc(num_windows * sizeof(void *));
         if (linkLists_ == nullptr){
             free(level0_memory_);
             throw std::runtime_error("Not enough memory for link lists");
         }
+        memset(linkLists_, 0, num_windows * sizeof(void *));
 
-        for (size_t i = 0; i < num_windows; i++){
-            linkLists_[i] = nullptr;
-        }
-
-        size_links_per_element_ = sizeof(unsigned int) + M * sizeof(tableint);
-
+        // allocates contiguous space for compressed PAA values for all nodes/windows
         if (data_rep_size_ > 0) {
             data_rep_memory_ = (char *) malloc(num_windows * data_rep_size_ * sizeof(float));
             if (data_rep_memory_ == nullptr) {
