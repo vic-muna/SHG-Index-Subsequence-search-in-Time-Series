@@ -58,7 +58,8 @@ public:
         size_t window_size, 
         size_t num_windows, 
         size_t M = 16,
-        size_t random_seed = 100) {
+        size_t random_seed = 100,
+        size_t ef_construction = 200) {
 
         mult_ = 1.0 / log(1.0 * M);
         
@@ -77,8 +78,10 @@ public:
             dim = (int) ceil(float(dim)/float(k_));
             data_rep_size_+=dim;
         }
-        maxM_ = M_;
-        maxM0_ = M_ * 2;
+        M_ = M;
+        maxM_ = M;
+        maxM0_ = M * 2;
+        ef_construction_ = ef_construction;
         offsetLevel0_ = 0;
         
         
@@ -116,14 +119,15 @@ public:
             }
         }
 
+        element_levels_.resize(num_windows, 0);
+
         visited_list_pool_ = std::unique_ptr<hnswlib::VisitedListPool>(new hnswlib::VisitedListPool(1, max_elements_));
         
         std::cout << "Level 0 memory allocated at: " << (void*) level0_memory_ << " | Node size: " << size_data_per_element_ << " bytes." << std::endl;
     }
 
     struct CompareByFirst {
-        constexpr bool operator()(std::pair<dist_t, tableint> const& a,
-            std::pair<dist_t, tableint> const& b) const noexcept {
+        constexpr bool operator()(std::pair<dist_t, tableint> const& a, std::pair<dist_t, tableint> const& b) const noexcept {
             return a.first < b.first;
         }
     };
@@ -152,12 +156,130 @@ public:
 
     std::priority_queue<std::pair<dist_t, hnswlib::labeltype>> searchKnn(
         const void* query, 
-        unsigned int k,   // FIX: Hier stand vorher size_t k
+        unsigned int k,
         size_t ef, 
         hnswlib::BaseFilterFunctor* isIdAllowed = nullptr
     ) const override {
         // Vorerst leerer Dummy-Return, damit es kompiliert
         throw std::runtime_error("searchKnn ist noch nicht implementiert!");
+    }
+
+    void computeQueryStats(const float* query, size_t window_size, float& mu, float& sigma) const {
+        double sum = 0.0;
+        for (size_t i = 0; i < window_size; ++i) {
+            sum += query[i];
+        }
+        mu = static_cast<float>(sum / window_size);
+
+        double sq_sum = 0.0;
+        for (size_t i = 0; i < window_size; ++i) {
+            double diff = static_cast<double>(query[i]) - mu;
+            sq_sum += diff * diff;
+        }
+        sigma = static_cast<float>(std::sqrt(sq_sum / window_size));
+    }
+
+    std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst>
+    searchBaseLayerQuery(tableint ep_id, const float* query, float mu_q, float sigma_q, size_t ef_search) const {
+        hnswlib::VisitedList *vl = visited_list_pool_->getFreeVisitedList();
+        hnswlib::vl_type *visited_array = vl->mass;
+        hnswlib::vl_type visited_array_tag = vl->curV;
+    
+        std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> top_candidates;
+        std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidateSet;
+    
+        dist_t dist = ts_space_->query_distance(query, mu_q, sigma_q, ep_id);
+        top_candidates.emplace(dist, ep_id);
+        dist_t lowerBound = dist;
+        candidateSet.emplace(-dist, ep_id);
+        visited_array[ep_id] = visited_array_tag;
+    
+        while (!candidateSet.empty()) {
+            std::pair<dist_t, tableint> curr_el_pair = candidateSet.top();
+            if ((-curr_el_pair.first) > lowerBound && top_candidates.size() == ef_search) {
+                break;
+            }
+            candidateSet.pop();
+        
+            tableint curNodeNum = curr_el_pair.second;
+            int *data = (int*)get_linklist0(curNodeNum);
+            size_t size = getListCount((linklistsizeint*)data);
+            tableint *datal = (tableint *)(data + 1);
+        
+            for (size_t j = 0; j < size; j++) {
+                tableint candidate_id = *(datal + j);
+                if (visited_array[candidate_id] == visited_array_tag) continue;
+                visited_array[candidate_id] = visited_array_tag;
+            
+                dist_t dist1 = ts_space_->query_distance(query, mu_q, sigma_q, candidate_id);
+                if (top_candidates.size() < ef_search || lowerBound > dist1) {
+                    candidateSet.emplace(-dist1, candidate_id);
+                    top_candidates.emplace(dist1, candidate_id);
+                
+                    if (top_candidates.size() > ef_search)
+                        top_candidates.pop();
+                
+                    if (!top_candidates.empty())
+                        lowerBound = top_candidates.top().first;
+                }
+            }
+        }
+        visited_list_pool_->releaseVisitedList(vl);
+        return top_candidates;
+    }
+
+    std::priority_queue<std::pair<dist_t, tableint>> searchKnn(
+        const float* query, 
+        size_t k,   // FIX: Hier stand vorher size_t k
+        size_t ef
+    ) const {
+        std::priority_queue<std::pair<dist_t, tableint>> result;
+        if (enterpoint_node_ == -1) return result;
+
+        // 1. Precompute query stats once
+        float mu_q;
+        float sigma_q;
+        computeQueryStats(query, window_size_, mu_q, sigma_q);
+        
+        // 2. Greedy descent from maxlevel_ down to Level 1
+        tableint currObj = enterpoint_node_;
+        dist_t curdist = ts_space_->query_distance(query, mu_q, sigma_q, currObj);
+        
+        for (int level = maxlevel_; level > 0; level--) {
+            bool changed = true;
+            while (changed) {
+                changed = false;
+                unsigned int *data = get_linklist(currObj, level);
+                int size = getListCount(data);
+                tableint *datal = (tableint *)(data + 1);
+            
+                for (int i = 0; i < size; i++) {
+                    tableint cand = datal[i];
+                    dist_t d = ts_space_->query_distance(query, mu_q, sigma_q, cand);
+                    if (d < curdist) {
+                        curdist = d;
+                        currObj = cand;
+                        changed = true;
+                    }
+                }
+            }
+        }
+    
+        // 3. Beam search on Level 0 with ef_search = std::max(ef, k)
+        size_t ef_search = std::max(ef, k);
+        auto top_candidates = searchBaseLayerQuery(currObj, query, mu_q, sigma_q, ef_search);
+
+
+        while (top_candidates.size() > k) {
+            top_candidates.pop();
+        }
+
+        // 2. Move the remaining k elements into the return queue
+        while (!top_candidates.empty()) {
+            result.emplace(top_candidates.top().first, top_candidates.top().second);
+            top_candidates.pop();
+        }
+        return result;
     }
 
     // 2. Die Speicherfunktion
@@ -191,7 +313,12 @@ public:
     }
 
     dist_t getDisByLevel(tableint data1, tableint data2, int level) const {
-        
+        if (level == 0) {
+            size_t idx1 = data1;
+            size_t idx2 = data2;
+            return TimeSeriesSpace::distance_wrapper(&idx1, &idx2, ts_space_);
+        }
+
         if(level >= maxFixLevel_){
             float *pVect1 = (float *) getDataRepreByLevel(data1, maxFixLevel_);
             float *pVect2 = (float *) getDataRepreByLevel(data2, maxFixLevel_);
@@ -468,6 +595,7 @@ public:
     void addDataPoint(size_t window_idx) {
 
         int curlevel = getRandomLevel(mult_);
+        element_levels_[window_idx] = curlevel;
 
         memset(level0_memory_ + window_idx * size_data_per_element_, 0, size_data_per_element_);
 
