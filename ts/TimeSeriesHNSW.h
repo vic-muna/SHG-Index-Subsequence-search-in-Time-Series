@@ -13,12 +13,11 @@ and initializing the pointer array for upper-level connections. It also declares
 and addDataPoint method as the foundation for searching, saving, and inserting nodes.
 */
 
-typedef unsigned int linklistsizeint;
-
 template<typename dist_t>
-class TimeSeriesHNSW : public hnswlib::AlgorithmInterface<dist_t>{
+class TimeSeriesHNSW{
 public:
-    using tableint = unsigned int;      // refers to ID's of windows
+    using tableint = unsigned int;          // refers to ID's of windows
+    using linklistsizeint = unsigned int;   // refers to the 4-byte header block at the start of every neighbor list (i.e., get_linklist / get_linklist0)
 
     static const unsigned char DELETE_MARK = 0x01;
 
@@ -140,25 +139,16 @@ public:
         if (data_rep_memory_ != nullptr) free(data_rep_memory_);
     }
 
+    // returns the compressed size of each node/number of float elements per window, at the given level
     size_t getDatasizeLevel(int level) const{
         if(level == 0) return window_size_;
         else{
             int size_level = window_size_;
-            for(int i =1; i<=level; i++){
-                size_level = (int) ceil(float(size_level)/float(k_));
+            for(int i = 1; i <= level; i++){
+                size_level = (int) ceil(float(size_level) / float(k_));
             }
             return size_level;
         }
-    }
-
-    std::priority_queue<std::pair<dist_t, hnswlib::labeltype>> searchKnn(
-        const void* query, 
-        unsigned int k,
-        size_t ef, 
-        hnswlib::BaseFilterFunctor* isIdAllowed = nullptr
-    ) const override {
-        // Vorerst leerer Dummy-Return, damit es kompiliert
-        throw std::runtime_error("searchKnn ist noch nicht implementiert!");
     }
 
     void computeQueryStats(const float* query, size_t window_size, float& mu, float& sigma) const {
@@ -279,21 +269,18 @@ public:
         return result;
     }
 
-    // 2. Die Speicherfunktion
-    void saveIndex(const std::string &location) override {
-        throw std::runtime_error("saveIndex ist noch nicht implementiert!");
-    }
-
     int getRandomLevel(double reverse_size) {
         std::uniform_real_distribution<double> distribution(0.0, 1.0);
         double r = -log(distribution(level_generator_)) * reverse_size;
         return (int) r;
     }
 
+    // return the first 2 Bytes of the header for each list. These bytes contain the number of neighbours for the node.
     unsigned short int getListCount(linklistsizeint * ptr) const {
         return *((unsigned short int *)ptr);
     }
 
+    // returns a pointer to the header for the list of neighbours of a given node (here, node ID).
     linklistsizeint *get_linklist(tableint internal_id, int level) const {
         return (linklistsizeint *) (linkLists_[internal_id] + (level - 1) * size_links_per_element_);
     }
