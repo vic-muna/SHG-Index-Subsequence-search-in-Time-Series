@@ -18,6 +18,8 @@ typedef unsigned int linklistsizeint;
 template<typename dist_t>
 class TimeSeriesHNSW : public hnswlib::AlgorithmInterface<dist_t>{
 public:
+    using tableint = unsigned int;
+
     static const unsigned char DELETE_MARK = 0x01;
 
     char *level0_memory_{nullptr};
@@ -32,24 +34,24 @@ public:
     TimeSeriesSpace *ts_space_;
     size_t window_size_;
     char *data_rep_memory_{nullptr};
+
+    size_t M_{0};       
+    size_t maxM_{0};    // maximum number of nodes in level >0
+    size_t maxM0_{0};   // maximum number of nodes in level 0
     
     int maxlevel_{-1};
     int enterpoint_node_{-1};
     size_t max_elements_{0};
-    using tableint = unsigned int;
     size_t ef_construction_{0};
-    size_t maxM_{0};
     size_t offsetLevel0_{0};
-    size_t label_offset_{ 0 };
-    size_t M_{0};
-    size_t maxM0_{0};
-    std::vector<int> element_levels_;
-
+    size_t label_offset_{0};
+    
     char **linkLists_{nullptr};
 
     std::default_random_engine level_generator_;
-
     double mult_{0.0}; // for random number/level generation
+
+    std::vector<int> element_levels_;
 
     std::unique_ptr<hnswlib::VisitedListPool> visited_list_pool_{nullptr};
 
@@ -61,35 +63,31 @@ public:
         size_t random_seed = 100,
         size_t ef_construction = 200) {
 
+        ts_space_ = space;
+        window_size_ = window_size;
+        max_elements_ = num_windows;
+        M_ = M;
+        maxM_ = M;
+        maxM0_ = M * 2;
+        ef_construction_ = ef_construction;
+        level_generator_.seed(random_seed);
+
         mult_ = 1.0 / log(1.0 * M);
         
-        ts_space_ = space;
 
-        level_generator_.seed(random_seed);
-        
-
-        size_t M0 = M * 2;          // Anzahl der Kanten ist für das Basislevel (Level 0) am höchsten
-
+        // determine maxFixLevel_ and data_rep_size based on window size
+        int dim = window_size;
         data_rep_size_ = 0;
         maxFixLevel_ = 0;
-        int dim = window_size;
         while(dim/k_>=k_){
             maxFixLevel_++;
             dim = (int) ceil(float(dim)/float(k_));
             data_rep_size_+=dim;
         }
-        M_ = M;
-        maxM_ = M;
-        maxM0_ = M * 2;
-        ef_construction_ = ef_construction;
-        offsetLevel0_ = 0;
-        
-        
-        size_t link_list_size = sizeof(unsigned int) + M0 * sizeof(int);
-        size_data_per_element_ = link_list_size;
+
+        size_data_per_element_ = sizeof(unsigned int) + maxM0_ * sizeof(int);
 
         level0_memory_ = (char *) malloc(num_windows * size_data_per_element_);
-
         if (level0_memory_ == nullptr) {
                 throw std::runtime_error("Not enough memory for Level 0");
         }
@@ -103,10 +101,6 @@ public:
         for (size_t i = 0; i < num_windows; i++){
             linkLists_[i] = nullptr;
         }
-
-        window_size_ = window_size;
-
-        max_elements_ = num_windows;
 
         size_links_per_element_ = sizeof(unsigned int) + M * sizeof(tableint);
 
