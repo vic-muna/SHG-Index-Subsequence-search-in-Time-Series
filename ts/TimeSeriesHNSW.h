@@ -284,6 +284,7 @@ public:
         return (linklistsizeint *) (level0_memory_ + internal_id * size_data_per_element_ + offsetLevel0_);
     }
 
+    // gets the memory address of internalId at the specified level from data_rep_memory_
     char *getDataRepreByLevel(tableint internalId, int level) const{
         size_t size_sum_previous = 0;
         
@@ -293,11 +294,13 @@ public:
         return (data_rep_memory_ + internalId * data_rep_size_ * sizeof(float) + size_sum_previous * sizeof(float));
     }
 
+    // calculates the distance between two datapoints in regards to the specified level
     dist_t getDisByLevel(tableint data1, tableint data2, int level) const {
         if (level == 0) {
             return ts_space_->distance_wrapper(data1, data2);
         }
 
+        // here, the values pVect1 and pVect2 can only be only one float (level >= maxFixLevel_)
         if(level >= maxFixLevel_){
             float *pVect1 = (float *) getDataRepreByLevel(data1, maxFixLevel_);
             float *pVect2 = (float *) getDataRepreByLevel(data2, maxFixLevel_);
