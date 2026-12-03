@@ -43,6 +43,7 @@ public:
     int enterpoint_node_{-1};
     size_t max_elements_{0};
     size_t ef_construction_{0};
+
     size_t offsetLevel0_{0};
     size_t label_offset_{0};
     
@@ -84,10 +85,10 @@ public:
             data_rep_size_+=dim;
         }
 
-        // consists of number neighbours (unsigned int) and array of neighbor id's for levels >0 (M * tableint)
+        // consists of header/number neighbours (unsigned int) and array of neighbor id's for levels >0 (M * tableint)
         size_links_per_element_ = sizeof(unsigned int) + M * sizeof(tableint);
 
-        // consists of number neighbours (unsigned int) and array of neighbor id's for level 0 (maxM0_ * tableint)
+        // consists of header/number neighbours (unsigned int) and array of neighbor id's for level 0 (maxM0_ * tableint)
         size_data_per_element_ = sizeof(unsigned int) + maxM0_ * sizeof(tableint);
         level0_memory_ = (char *) malloc(num_windows * size_data_per_element_);
         if (level0_memory_ == nullptr) {
@@ -165,6 +166,7 @@ public:
 
     std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst>
     searchBaseLayerQuery(tableint ep_id, const float* query, float mu_q, float sigma_q, size_t ef_search) const {
+        // TODO: implement PAA compression for faster query
         hnswlib::VisitedList *vl = visited_list_pool_->getFreeVisitedList();
         hnswlib::vl_type *visited_array = vl->mass;
         hnswlib::vl_type visited_array_tag = vl->curV;
@@ -186,8 +188,8 @@ public:
             candidateSet.pop();
         
             tableint curNodeNum = curr_el_pair.second;
-            int *data = (int*)get_linklist0(curNodeNum);
-            size_t size = getListCount((linklistsizeint*)data);
+            linklistsizeint *data = get_linklist0(curNodeNum);
+            size_t size = getListCount(data);
             tableint *datal = (tableint *)(data + 1);
         
             for (size_t j = 0; j < size; j++) {
@@ -212,20 +214,17 @@ public:
         return top_candidates;
     }
 
-    std::priority_queue<std::pair<dist_t, tableint>> searchKnn(
-        const float* query, 
-        size_t k,   // FIX: Hier stand vorher size_t k
-        size_t ef
-    ) const {
+    std::priority_queue<std::pair<dist_t, tableint>> searchKnn(const float* query, size_t k, size_t ef) const {
+        // TODO: Implement PAA compression and level skipping
         std::priority_queue<std::pair<dist_t, tableint>> result;
         if (enterpoint_node_ == -1) return result;
 
-        // 1. Precompute query stats once
+        // Precompute query stats once
         float mu_q;
         float sigma_q;
         computeQueryStats(query, window_size_, mu_q, sigma_q);
         
-        // 2. Greedy descent from maxlevel_ down to Level 1
+        // Greedy descent from maxlevel_ down to Level 1
         tableint currObj = enterpoint_node_;
         dist_t curdist = ts_space_->query_distance(query, mu_q, sigma_q, currObj);
         
@@ -249,16 +248,15 @@ public:
             }
         }
     
-        // 3. Beam search on Level 0 with ef_search = std::max(ef, k)
+        // Beam search on Level 0 with ef_search = std::max(ef, k)
         size_t ef_search = std::max(ef, k);
         auto top_candidates = searchBaseLayerQuery(currObj, query, mu_q, sigma_q, ef_search);
-
 
         while (top_candidates.size() > k) {
             top_candidates.pop();
         }
 
-        // 2. Move the remaining k elements into the return queue
+        // Move the remaining k elements into the return queue
         while (!top_candidates.empty()) {
             result.emplace(top_candidates.top().first, top_candidates.top().second);
             top_candidates.pop();
@@ -289,15 +287,15 @@ public:
     char *getDataRepreByLevel(tableint internalId, int level) const{
         size_t size_sum_previous = 0;
         
-        for(int i=1; i<level; i++) size_sum_previous+= getDatasizeLevel(i);
-        return (data_rep_memory_ + internalId * data_rep_size_*sizeof(float) + size_sum_previous*sizeof(float));
+        for(int i = 1; i < level; i++){
+            size_sum_previous += getDatasizeLevel(i);
+        } 
+        return (data_rep_memory_ + internalId * data_rep_size_ * sizeof(float) + size_sum_previous * sizeof(float));
     }
 
     dist_t getDisByLevel(tableint data1, tableint data2, int level) const {
         if (level == 0) {
-            size_t idx1 = data1;
-            size_t idx2 = data2;
-            return TimeSeriesSpace::distance_wrapper(&idx1, &idx2, ts_space_);
+            return ts_space_->distance_wrapper(data1, data2);
         }
 
         if(level >= maxFixLevel_){

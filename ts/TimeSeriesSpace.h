@@ -9,7 +9,8 @@
 This class mainly makes sure that only space for pointers gets initialized and not whole windows of Time Series
 Segments. Furthermore, it calculates distances between windows/nodes on the fly.
 */
-class TimeSeriesSpace : public hnswlib::SpaceInterface<float>{
+
+class TimeSeriesSpace {
 private:
     const float* data_;
     size_t window_size_;
@@ -17,8 +18,6 @@ private:
 
     std::vector<float> means_;
     std::vector<float> stds_;
-
-    hnswlib::DISTFUNC<float> fstdistfunc_;
 
 public:
     TimeSeriesSpace(const float* data, size_t window_size, size_t num_total_floats) {
@@ -65,21 +64,7 @@ public:
             variance = (rolling_sum_sq / window_size) - (mean * mean);
             stds_[i - window_size + 1] = std::sqrt(std::max(0.0, variance));
         }
-
-        fstdistfunc_ = distance_wrapper;
     }   
-
-    size_t get_data_size() override{
-        return sizeof(size_t);
-    }
-
-    hnswlib::DISTFUNC<float> get_dist_func() override{
-        return fstdistfunc_;
-    }
-
-    void *get_dist_func_param() override{
-        return this;
-    }
 
     const float* getWindowPtr(size_t window_idx) const{
         return &data_[window_idx];
@@ -93,28 +78,24 @@ public:
         return stds_[window_idx];
     }
 
-    ~TimeSeriesSpace() override{}
+    ~TimeSeriesSpace() {}
 
+    float distance_wrapper(unsigned int idx1, unsigned int idx2) const {
 
-    static float distance_wrapper(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
-        size_t idx1 = *reinterpret_cast<const size_t*>(pVect1v);
-        size_t idx2 = *reinterpret_cast<const size_t*>(pVect2v);
-
-        const TimeSeriesSpace* space = reinterpret_cast<const TimeSeriesSpace*>(qty_ptr);
-
-        if (std::abs(std::abs(static_cast<long long>(idx1)) - std::abs(static_cast<long long>(idx2))) <= space->window_size_ / 2){
+        // exclusion zone because overlapping windows are too similar
+        if (std::abs(static_cast<long long>(idx1) - static_cast<long long>(idx2)) <= static_cast<long long>(window_size_ / 2)){
             return std::numeric_limits<float>::max();
         }
 
-        const float* vec1 = space->data_ + idx1;
-        const float* vec2 = space->data_ + idx2;
-        float mu1 = space->means_[idx1];
-        float sigma1 = space->stds_[idx1];
-        float mu2 = space->means_[idx2];
-        float sigma2 = space->stds_[idx2];
+        const float* vec1 = data_ + idx1;
+        const float* vec2 = data_ + idx2;
+        float mu1 = means_[idx1];
+        float sigma1 = stds_[idx1];
+        float mu2 = means_[idx2];
+        float sigma2 = stds_[idx2];
 
         float res = 0.0f;
-        for (size_t i = 0; i < space->window_size_; ++i) {
+        for (size_t i = 0; i < window_size_; ++i) {
             float norm1 = (vec1[i] - mu1) / sigma1;
             float norm2 = (vec2[i] - mu2) / sigma2;
 
