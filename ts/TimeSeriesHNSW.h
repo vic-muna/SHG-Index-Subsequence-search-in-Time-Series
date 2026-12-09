@@ -532,7 +532,7 @@ public:
             } else {
                 data = get_linklist(curNodeNum, layer);
             }
-            size_t size = getListCount((linklistsizeint*)data);
+            size_t size = getListCount(data);
             tableint *datal = (tableint *) (data + 1);
 
 
