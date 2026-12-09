@@ -322,14 +322,11 @@ public:
         return res;
     }
 
-    bool isMarkedDeleted(tableint internalId) const {
-        unsigned char *ll_cur = ((unsigned char*)get_linklist0(internalId)) + 2;
-        return *ll_cur & DELETE_MARK;
+    // sets the header value of "number of neighbours" of given pointer ptr
+    void setListCount(linklistsizeint * ptr, unsigned short int size) const {
+        *((unsigned short int*)(ptr)) = size;
     }
 
-    void setListCount(linklistsizeint * ptr, unsigned short int size) const {
-        *((unsigned short int*)(ptr))=*((unsigned short int *)&size);
-    }
 
     void getNeighborsByHeuristic2(
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> &top_candidates,
@@ -358,10 +355,6 @@ public:
 
                 dist_t curdist = getDisByLevel(second_pair.second, curent_pair.second, 0);
 
-                // dist_t curdist =
-                //         fstdistfunc_(getDataByInternalId(second_pair.second),
-                //                         getDataByInternalId(curent_pair.second),
-                //                         dist_func_param_);
                 if (curdist < dist_to_query) {
                     good = false;
                     break;
@@ -517,6 +510,7 @@ public:
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidateSet;
 
         dist_t lowerBound;
+        // TODO: getDisByLevel should not start calculating distance on level 0, but on the highest (or layer ig)
         dist_t dist = getDisByLevel(window_idx, ep_id, 0);
         top_candidates.emplace(dist, ep_id);
         lowerBound = dist;
@@ -532,14 +526,11 @@ public:
 
             tableint curNodeNum = curr_el_pair.second;
 
-            //std::unique_lock <std::mutex> lock(link_list_locks_[curNodeNum]);
-
-            int *data;  // = (int *)(linkList0_ + curNodeNum * size_links_per_element0_);
+            linklistsizeint *data;  
             if (layer == 0) {
-                data = (int*)get_linklist0(curNodeNum);
+                data = get_linklist0(curNodeNum);
             } else {
-                data = (int*)get_linklist(curNodeNum, layer);
-//                    data = (int *) (linkLists_[curNodeNum] + (layer - 1) * size_links_per_element_);
+                data = get_linklist(curNodeNum, layer);
             }
             size_t size = getListCount((linklistsizeint*)data);
             tableint *datal = (tableint *) (data + 1);
@@ -547,15 +538,13 @@ public:
 
             for (size_t j = 0; j < size; j++) {
                 tableint candidate_id = *(datal + j);
-//                    if (candidate_id == 0) continue;
 
                 if (visited_array[candidate_id] == visited_array_tag) continue;
                 visited_array[candidate_id] = visited_array_tag;
-                //char *currObj1 = (getDataByInternalId(candidate_id));
 
+                // TODO: again, getDisByLevel should not start calculating distance on level 0 but on the current level
                 dist_t dist1 = getDisByLevel(window_idx, candidate_id, 0);
 
-                //dist_t dist1 = fstdistfunc_(data_point, currObj1, dist_func_param_);
                 if (top_candidates.size() < ef_construction_ || lowerBound > dist1) {
                     candidateSet.emplace(-dist1, candidate_id);
 
