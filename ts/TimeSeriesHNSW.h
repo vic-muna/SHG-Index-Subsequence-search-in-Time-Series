@@ -557,6 +557,7 @@ public:
         int curlevel = getRandomLevel(mult_);
         element_levels_[window_idx] = curlevel;
 
+        // reserve memory/set memory to 0 in level 0 for window_idx
         memset(level0_memory_ + window_idx * size_data_per_element_, 0, size_data_per_element_);
 
         std::vector<float> rep;     // will hold z-normalized values for a window
@@ -600,11 +601,14 @@ public:
             previous_level_pos += previous_level_size;      // goes through all levels above 0
         }
 
-        rep.erase(rep.begin(), rep.begin() + getDatasizeLevel(0));
-        
-        if (data_rep_size_ > 0) {       // save compressed levels in data_rep_memory + ...
-            memcpy(data_rep_memory_ + window_idx * data_rep_size_ * sizeof(float), rep.data(), rep.size() * sizeof(float));
-        }
+        // save compressed levels in data_rep_memory + *idx*. Skip level 0 normalized window because memory would explode otherwise 
+        if (data_rep_size_ > 0) { 
+            memcpy(
+                data_rep_memory_ + window_idx * data_rep_size_ * sizeof(float),
+                rep.data() + getDatasizeLevel(0),
+                data_rep_size_ * sizeof(float)
+            );
+        }   
         
         if (curlevel) {     // sets the memory for all links for the node if the node is higher than level 0
             linkLists_[window_idx] = (char *) malloc(size_links_per_element_ * curlevel + 1);
