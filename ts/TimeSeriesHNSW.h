@@ -164,6 +164,7 @@ public:
         sigma = static_cast<float>(std::sqrt(sq_sum / window_size));
     }
 
+    // searches current layer for the closest ef_construction_ many neighbours and returns those for a given query
     std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst>
     searchBaseLayerQuery(tableint ep_id, const float* query, float mu_q, float sigma_q, size_t ef_search) const {
         // TODO: implement PAA compression for faster query
@@ -327,11 +328,12 @@ public:
         *((unsigned short int*)(ptr)) = size;
     }
 
-
+    // This function ensures that top_candidates is always M large and ensures diversity in terms of direction of the neighbours. If two candidates are closer to each other than the query node, then the second candidate is thrown out.
     void getNeighborsByHeuristic2(
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> &top_candidates,
         const size_t M,
         int level) {
+
         if (top_candidates.size() < M) {
             return;
         }
@@ -353,6 +355,7 @@ public:
 
             for (std::pair<dist_t, tableint> second_pair : return_list) {
 
+                // TODO: level sollte auf int level angepasst werden und nicht auf 0 hardcoded
                 dist_t curdist = getDisByLevel(second_pair.second, curent_pair.second, 0);
 
                 if (curdist < dist_to_query) {
@@ -370,6 +373,7 @@ public:
         }
     }
     
+    // a new node gets closest neighbours added and new closest neighbours also add the new node to their neighbours. points get replaced if new node is closer.
     tableint mutuallyConnectNewElement(
         size_t window_idx,
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> &top_candidates,
@@ -391,6 +395,7 @@ public:
 
         tableint next_closest_entry_point = selectedNeighbors.back();
 
+        // fills the header and neighbour list for the node idx window_idx
         {
             // lock only during the update
             linklistsizeint *ll_cur;
@@ -404,6 +409,7 @@ public:
             }
             setListCount(ll_cur, selectedNeighbors.size());
             tableint *data = (tableint *) (ll_cur + 1);
+
             for (size_t idx = 0; idx < selectedNeighbors.size(); idx++) {
                 if (data[idx] && !isUpdate)
                     throw std::runtime_error("Possible memory corruption");
@@ -451,7 +457,7 @@ public:
                 } else {
                     // finding the "weakest" element to replace it with the new one
 
-                    //dist_t d_max = getDisByLevel(getDataByInternalId(cur_c), getDataByInternalId(selectedNeighbors[idx]), level);
+                    // TODO: replace 0 with level
                     dist_t d_max = getDisByLevel(window_idx, selectedNeighbors[idx], 0);
 
                     // Heuristic:
@@ -459,19 +465,13 @@ public:
                     candidates.emplace(d_max, window_idx);
 
                     for (size_t j = 0; j < sz_link_list_other; j++) {
-                        
-                        // dist_t d_ = getDisByLevel(getDataByInternalId(data[j]), getDataByInternalId(selectedNeighbors[idx])
-                        //                         , level);
-                        dist_t d_ = getDisByLevel(data[j], selectedNeighbors[idx]
-                                                , 0);
+                        // TODO: replace 0 with level
+                        dist_t d_ = getDisByLevel(data[j], selectedNeighbors[idx], 0);
 
                         candidates.emplace(d_, data[j]);
-                        // candidates.emplace(
-                        //         fstdistfunc_(getDataByInternalId(data[j]), getDataByInternalId(selectedNeighbors[idx]),
-                        //                         dist_func_param_), data[j]);
                     }
 
-                    getNeighborsByHeuristic2(candidates, Mcurmax,level);
+                    getNeighborsByHeuristic2(candidates, Mcurmax, level);
 
                     int indx = 0;
                     while (candidates.size() > 0) {
@@ -481,18 +481,6 @@ public:
                     }
 
                     setListCount(ll_other, indx);
-                    // Nearest K:
-                    /*int indx = -1;
-                    for (int j = 0; j < sz_link_list_other; j++) {
-                        dist_t d = fstdistfunc_(getDataByInternalId(data[j]), getDataByInternalId(rez[idx]), dist_func_param_);
-                        if (d > d_max) {
-                            indx = j;
-                            d_max = d;
-                        }
-                    }
-                    if (indx >= 0) {
-                        data[indx] = cur_c;
-                    } */
                 }
             }
         }
@@ -500,6 +488,7 @@ public:
         return next_closest_entry_point;
     }
     
+    // searches current layer for the closest ef_construction_ many neighbours and returns those
     std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst>
     searchBaseLayer(tableint ep_id, tableint window_idx, int layer) {
         hnswlib::VisitedList *vl = visited_list_pool_->getFreeVisitedList();
