@@ -224,6 +224,11 @@ public:
         float mu_q;
         float sigma_q;
         computeQueryStats(query, window_size_, mu_q, sigma_q);
+
+        // declare space for the compressed query
+        char *query_rep_memory_{nullptr};
+        std::vector<float> rep;     // will hold z-normalized values for a window
+        rep.reserve(data_rep_size_ + window_size_);
         
         // Greedy descent from maxlevel_ down to Level 1
         tableint currObj = enterpoint_node_;
@@ -355,8 +360,7 @@ public:
 
             for (std::pair<dist_t, tableint> second_pair : return_list) {
 
-                // TODO: level sollte auf int level angepasst werden und nicht auf 0 hardcoded
-                dist_t curdist = getDisByLevel(second_pair.second, curent_pair.second, 0);
+                dist_t curdist = getDisByLevel(second_pair.second, curent_pair.second, level);
 
                 if (curdist < dist_to_query) {
                     good = false;
@@ -457,16 +461,14 @@ public:
                 } else {
                     // finding the "weakest" element to replace it with the new one
 
-                    // TODO: replace 0 with level
-                    dist_t d_max = getDisByLevel(window_idx, selectedNeighbors[idx], 0);
+                    dist_t d_max = getDisByLevel(window_idx, selectedNeighbors[idx], level);
 
                     // Heuristic:
                     std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidates;
                     candidates.emplace(d_max, window_idx);
 
                     for (size_t j = 0; j < sz_link_list_other; j++) {
-                        // TODO: replace 0 with level
-                        dist_t d_ = getDisByLevel(data[j], selectedNeighbors[idx], 0);
+                        dist_t d_ = getDisByLevel(data[j], selectedNeighbors[idx], level);
 
                         candidates.emplace(d_, data[j]);
                     }
@@ -490,7 +492,7 @@ public:
     
     // searches current layer for the closest ef_construction_ many neighbours and returns those
     std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst>
-    searchBaseLayer(tableint ep_id, tableint window_idx, int layer) {
+    searchBaseLayer(tableint ep_id, tableint window_idx, int level) {
         hnswlib::VisitedList *vl = visited_list_pool_->getFreeVisitedList();
         hnswlib::vl_type *visited_array = vl->mass;
         hnswlib::vl_type visited_array_tag = vl->curV;
@@ -499,8 +501,7 @@ public:
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidateSet;
 
         dist_t lowerBound;
-        // TODO: getDisByLevel should not start calculating distance on level 0, but on the highest (or layer ig)
-        dist_t dist = getDisByLevel(window_idx, ep_id, 0);
+        dist_t dist = getDisByLevel(window_idx, ep_id, level);
         top_candidates.emplace(dist, ep_id);
         lowerBound = dist;
         candidateSet.emplace(-dist, ep_id);
@@ -516,10 +517,10 @@ public:
             tableint curNodeNum = curr_el_pair.second;
 
             linklistsizeint *data;  
-            if (layer == 0) {
+            if (level == 0) {
                 data = get_linklist0(curNodeNum);
             } else {
-                data = get_linklist(curNodeNum, layer);
+                data = get_linklist(curNodeNum, level);
             }
             size_t size = getListCount(data);
             tableint *datal = (tableint *) (data + 1);
@@ -531,8 +532,7 @@ public:
                 if (visited_array[candidate_id] == visited_array_tag) continue;
                 visited_array[candidate_id] = visited_array_tag;
 
-                // TODO: again, getDisByLevel should not start calculating distance on level 0 but on the current level
-                dist_t dist1 = getDisByLevel(window_idx, candidate_id, 0);
+                dist_t dist1 = getDisByLevel(window_idx, candidate_id, level);
 
                 if (top_candidates.size() < ef_construction_ || lowerBound > dist1) {
                     candidateSet.emplace(-dist1, candidate_id);
@@ -645,8 +645,7 @@ public:
                                 std::cout << cand << " cand error";
                                 throw std::runtime_error("cand error");
                             }
-                                
-                            // TODO: level should be placed instead of 0
+                            
                             dist_t d = getDisByLevel(window_idx, cand, level);
 
                             if (d < curdist) {
