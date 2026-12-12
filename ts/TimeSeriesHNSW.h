@@ -582,17 +582,17 @@ public:
 
                 if(i+k_ > previous_level_size){     // This if part comes if the remainder is not divisible by k_. Otherwise same as else block
 
-                    for(int j = i; j< previous_level_size; j++) sum += rep[previous_level_pos + j];
+                    for(int j = i; j < previous_level_size; j++) sum += rep[previous_level_pos + j];
                     float var = float(sum) /float(previous_level_size-i);
                     rep.push_back(var);
 
-                }else{      // This step is Piecewise Aggregate Approximation / PAA -> it calculates the higher level values for the current window
+                } else {      // This step is Piecewise Aggregate Approximation / PAA -> it calculates the higher level values for the current window
                     
-                    for(int j = i; j<i+k_;j++){
+                    for(int j = i; j < i + k_; j++){
                         sum += rep[previous_level_pos + j];
                     }                    
                     
-                    float var = float(sum) /float(k_);
+                    float var = float(sum) / float(k_);
                     rep.push_back(var);
                 }
 
@@ -623,29 +623,31 @@ public:
         if ((signed)currObj != -1) {
             if (curlevel < maxlevelcopy) {
 
-                dist_t curdist = getDisByLevel(window_idx, currObj, 0);
+                // TODO: level 0 zu curlevel anpassen (glaube ich in diesem fall)
+                dist_t curdist;
 
                 for (int level = maxlevelcopy; level > curlevel; level--) {
                     
-                    //curdist = getDisByLevel(getDataRepreByLevel(cur_c, level),getDataRepreByLevel(currObj, level), level);
-                    //curdist = getDisByLevel(cur_c, currObj, level);
+                    curdist = getDisByLevel(window_idx, currObj, level);
                     
                     bool changed = true;
                     while (changed) {
                         changed = false;
-                        unsigned int *data;
-                        //std::unique_lock <std::mutex> lock(link_list_locks_[currObj]);
-                        //std::cout << "get_linklist: " << currObj << " " << level << " " << get_linklist(currObj, level) << " " << *get_linklist(currObj, level) <<  " " << getListCount(get_linklist(currObj, level)) <<   std::endl;
+                        linklistsizeint *data;
+
                         data = get_linklist(currObj, level);
                         int size = getListCount(data);
 
                         tableint *datal = (tableint *) (data + 1);
-                        //std::cout << "datal: " << *datal << std::endl;
+
                         for (int i = 0; i < size; i++) {
                             tableint cand = datal[i];
-                            if (cand < 0 || cand > max_elements_)
+                            if (cand < 0 || cand > max_elements_){
                                 std::cout << cand << " cand error";
-                                //throw std::runtime_error("cand error");
+                                throw std::runtime_error("cand error");
+                            }
+                                
+                            // TODO: level should be placed instead of 0
                             dist_t d = getDisByLevel(window_idx, cand, 0);
 
                             if (d < curdist) {
@@ -663,7 +665,7 @@ public:
                     throw std::runtime_error("Level error");
 
                 std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> top_candidates = searchBaseLayer(
-                        currObj, window_idx, level);        // does a beam-search and saves the closest values in a max-heap. Unique each level.
+                        currObj, window_idx, level);        // does a search and saves the closest values in a max-heap. Unique each level.
 
                 currObj = mutuallyConnectNewElement(window_idx, top_candidates, level, false);
             }
