@@ -623,7 +623,6 @@ public:
         if ((signed)currObj != -1) {
             if (curlevel < maxlevelcopy) {
 
-                // TODO: level 0 zu curlevel anpassen (glaube ich in diesem fall)
                 dist_t curdist;
 
                 for (int level = maxlevelcopy; level > curlevel; level--) {
@@ -648,7 +647,7 @@ public:
                             }
                                 
                             // TODO: level should be placed instead of 0
-                            dist_t d = getDisByLevel(window_idx, cand, 0);
+                            dist_t d = getDisByLevel(window_idx, cand, level);
 
                             if (d < curdist) {
                                 curdist = d;
