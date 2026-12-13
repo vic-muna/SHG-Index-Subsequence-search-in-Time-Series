@@ -164,10 +164,9 @@ public:
         sigma = static_cast<float>(std::sqrt(sq_sum / window_size));
     }
 
-    // searches current layer for the closest ef_construction_ many neighbours and returns those for a given query
+    // searches layer 0 for the closest ef_search many neighbours and returns those for a given query
     std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst>
-    searchBaseLayerQuery(tableint ep_id, const float* query, float mu_q, float sigma_q, size_t ef_search) const {
-        // TODO: implement PAA compression for faster query
+    searchBaseLayerQuery(tableint ep_id, const float* query, size_t ef_search) const {
         hnswlib::VisitedList *vl = visited_list_pool_->getFreeVisitedList();
         hnswlib::vl_type *visited_array = vl->mass;
         hnswlib::vl_type visited_array_tag = vl->curV;
@@ -216,8 +215,7 @@ public:
     }
 
     std::priority_queue<std::pair<dist_t, tableint>> searchKnn(const float* query, size_t k, size_t ef) const {
-        // TODO: Implement PAA compression and level skipping
-        // TODO: find out if k and k_ can be different values. Also what ef is supposed to do here
+        // TODO: level skipping
         std::priority_queue<std::pair<dist_t, tableint>> result;
         if ((signed)enterpoint_node_ == -1) return result;
 
@@ -275,7 +273,7 @@ public:
             bool changed = true;
             while (changed) {
                 changed = false;
-                unsigned int *data = get_linklist(currObj, level);
+                linklistsizeint *data = get_linklist(currObj, level);
                 int size = getListCount(data);
                 tableint *datal = (tableint *)(data + 1);
             
@@ -293,7 +291,7 @@ public:
     
         // Beam search on Level 0 with ef_search = std::max(ef, k)
         size_t ef_search = std::max(ef, k);
-        auto top_candidates = searchBaseLayerQuery(currObj, query, mu_q, sigma_q, ef_search);
+        auto top_candidates = searchBaseLayerQuery(currObj, rep.data(), ef_search);
 
         while (top_candidates.size() > k) {
             top_candidates.pop();
