@@ -266,7 +266,6 @@ public:
 
         // Greedy descent from maxlevel_ down to Level 1
         tableint currObj = enterpoint_node_;
-        // dist_t curdist = ts_space_->query_distance(query, mu_q, sigma_q, currObj);
         dist_t curdist;
         
         for (int level = maxlevel_; level > 0; level--) {
@@ -282,7 +281,7 @@ public:
             
                 for (int i = 0; i < size; i++) {
                     tableint cand = datal[i];
-                    dist_t d = ts_space_->query_distance(query, cand);
+                    dist_t d = getDisByLevelQuery(rep.data(), cand, level);
                     if (d < curdist) {
                         curdist = d;
                         currObj = cand;
