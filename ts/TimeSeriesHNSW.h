@@ -175,7 +175,7 @@ public:
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> top_candidates;
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidateSet;
     
-        dist_t dist = ts_space_->query_distance(query, mu_q, sigma_q, ep_id);
+        dist_t dist = ts_space_->query_distance(query, ep_id);
         top_candidates.emplace(dist, ep_id);
         dist_t lowerBound = dist;
         candidateSet.emplace(-dist, ep_id);
@@ -198,7 +198,7 @@ public:
                 if (visited_array[candidate_id] == visited_array_tag) continue;
                 visited_array[candidate_id] = visited_array_tag;
             
-                dist_t dist1 = ts_space_->query_distance(query, mu_q, sigma_q, candidate_id);
+                dist_t dist1 = ts_space_->query_distance(query, candidate_id);
                 if (top_candidates.size() < ef_search || lowerBound > dist1) {
                     candidateSet.emplace(-dist1, candidate_id);
                     top_candidates.emplace(dist1, candidate_id);
@@ -217,24 +217,62 @@ public:
 
     std::priority_queue<std::pair<dist_t, tableint>> searchKnn(const float* query, size_t k, size_t ef) const {
         // TODO: Implement PAA compression and level skipping
+        // TODO: find out if k and k_ can be different values. Also what ef is supposed to do here
         std::priority_queue<std::pair<dist_t, tableint>> result;
-        if (enterpoint_node_ == -1) return result;
+        if ((signed)enterpoint_node_ == -1) return result;
 
         // Precompute query stats once
         float mu_q;
         float sigma_q;
         computeQueryStats(query, window_size_, mu_q, sigma_q);
 
-        // declare space for the compressed query
-        char *query_rep_memory_{nullptr};
+        
         std::vector<float> rep;     // will hold z-normalized values for a window
         rep.reserve(data_rep_size_ + window_size_);
-        
+
+        float inv_sigma = (sigma_q > 1e-6f) ? (1.0f / sigma_q) : 0.0f;
+        for (size_t i = 0; i < window_size_; ++i) {
+            rep.push_back((query[i] - mu_q) * inv_sigma);
+        }
+
+        int previous_level_pos = 0;
+
+        for (int cur_lev = 1; cur_lev <= maxFixLevel_; cur_lev++){
+            int previous_level_size = getDatasizeLevel(cur_lev-1);
+
+            for (int i = 0; i < previous_level_size; i += k_){
+                float sum = 0;
+
+                if (i+k_ > previous_level_size){     // This if part comes if the remainder is not divisible by k_. Otherwise same as else block
+
+                    for (int j = i; j < previous_level_size; j++) sum += rep[previous_level_pos + j];
+                    float var = float(sum) / float(previous_level_size-i);
+                    rep.push_back(var);
+
+                } else {      // This step is Piecewise Aggregate Approximation / PAA -> it calculates the higher level values for the current window
+                    
+                    for (int j = i; j < i + k_; j++){
+                        sum += rep[previous_level_pos + j];
+                    }                    
+                    
+                    float var = float(sum) / float(k_);
+                    rep.push_back(var);
+                }
+
+            }
+            previous_level_pos += previous_level_size;      // goes through all levels above 0
+        }
+
+
         // Greedy descent from maxlevel_ down to Level 1
         tableint currObj = enterpoint_node_;
-        dist_t curdist = ts_space_->query_distance(query, mu_q, sigma_q, currObj);
+        // dist_t curdist = ts_space_->query_distance(query, mu_q, sigma_q, currObj);
+        dist_t curdist;
         
         for (int level = maxlevel_; level > 0; level--) {
+
+            curdist = getDisByLevelQuery(rep.data(), currObj, level);
+
             bool changed = true;
             while (changed) {
                 changed = false;
@@ -244,7 +282,7 @@ public:
             
                 for (int i = 0; i < size; i++) {
                     tableint cand = datal[i];
-                    dist_t d = ts_space_->query_distance(query, mu_q, sigma_q, cand);
+                    dist_t d = ts_space_->query_distance(query, cand);
                     if (d < curdist) {
                         curdist = d;
                         currObj = cand;
@@ -291,13 +329,24 @@ public:
     }
 
     // gets the memory address of internalId at the specified level from data_rep_memory_
-    char *getDataRepreByLevel(tableint internalId, int level) const{
+    char* getDataRepreByLevel(tableint internalId, int level) const {
         size_t size_sum_previous = 0;
         
         for(int i = 1; i < level; i++){
             size_sum_previous += getDatasizeLevel(i);
         } 
         return (data_rep_memory_ + internalId * data_rep_size_ * sizeof(float) + size_sum_previous * sizeof(float));
+    }
+
+    const float* getQueryRepreByLevel(const float* query_rep_data, int level) const {
+        if (level > maxFixLevel_) level = maxFixLevel_;
+        size_t size_sum_previous = 0;
+        
+        for (int i = 1; i < level; i++){
+            size_sum_previous += getDatasizeLevel(i);
+        }
+
+        return (query_rep_data + window_size_ + size_sum_previous);
     }
 
     // calculates the distance between two datapoints in regards to the specified level
@@ -315,6 +364,34 @@ public:
         }
 
         float *pVect1 = (float *) getDataRepreByLevel(data1, level);
+        float *pVect2 = (float *) getDataRepreByLevel(data2, level);
+
+        int rep_size = getDatasizeLevel(level);
+        float res = 0;
+        for (int i = 0; i < rep_size; i++) {
+            float t = *pVect1 - *pVect2;
+            pVect1++;
+            pVect2++;
+            res += t * t;
+        }
+        return res;
+    }
+
+    // calculates the distance between two datapoints in regards to the specified level
+    dist_t getDisByLevelQuery(const float* query_rep_data, tableint data2, int level) const {
+        if (level == 0) {
+            return ts_space_->query_distance(query_rep_data, data2);
+        }
+
+        // here, the values pVect1 and pVect2 can only be only one float (level >= maxFixLevel_)
+        if(level >= maxFixLevel_){
+            const float *pVect1 = getQueryRepreByLevel(query_rep_data, maxFixLevel_);
+            const float *pVect2 = reinterpret_cast<const float*> (getDataRepreByLevel(data2, maxFixLevel_));
+            float t = *pVect1 - *pVect2;
+            return t*t;
+        }
+
+        float *pVect1 = (float *) getQueryRepreByLevel(query_rep_data, level);
         float *pVect2 = (float *) getDataRepreByLevel(data2, level);
 
         int rep_size = getDatasizeLevel(level);
@@ -577,7 +654,7 @@ public:
         for(int cur_lev = 1; cur_lev <= maxFixLevel_; cur_lev++){
             int previous_level_size = getDatasizeLevel(cur_lev-1);
 
-            for(int i = 0; i< previous_level_size; i+=k_){
+            for(int i = 0; i < previous_level_size; i+=k_){
                 float sum = 0;
 
                 if(i+k_ > previous_level_size){     // This if part comes if the remainder is not divisible by k_. Otherwise same as else block

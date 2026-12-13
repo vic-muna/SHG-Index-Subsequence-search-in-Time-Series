@@ -106,19 +106,18 @@ public:
         return res;
     }
 
-    float query_distance(const float* query, float mu_q, float sigma_q, size_t idx) const {
+    // calculates the distance between query and idx window at level 0
+    float query_distance(const float* query, size_t idx) const {
         const float* vec = data_ + idx;
         float mu = means_[idx];
         float sigma = stds_[idx];
         
-        float inv_sigma_q = (sigma_q > 1e-6f) ? (1.0f / sigma_q) : 0.0f;
         float inv_sigma = (sigma > 1e-6f) ? (1.0f / sigma) : 0.0f;
         
         float res = 0.0f;
         for (size_t i = 0; i < window_size_; ++i) {
-            float norm_q = (query[i] - mu_q) * inv_sigma_q;
             float norm_v = (vec[i] - mu) * inv_sigma;
-            float diff = norm_q - norm_v;
+            float diff = query[i] - norm_v;
             res += diff * diff;
         }
         return res;
