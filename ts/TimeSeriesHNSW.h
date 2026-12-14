@@ -310,16 +310,16 @@ public:
         return result;
     }
 
-    std::pair<dist_t, int> getNearestbyLevel(tableint curData, const void *data_point, int level){
+    std::pair<dist_t, int> getNearestbyLevel(tableint curData, int level){
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> top_candidates = 
-        searchBaseLayer(curData, data_point, level); 
+        searchBaseLayer(curData, curData, level); 
 
         while(top_candidates.size() > 2) {top_candidates.pop();}
 
         return top_candidates.top();      
     }
     
-    void buildShortcuts(int &num_base){
+    void buildShortcuts(size_t num_base){
 
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> density_skipLevels;
         
@@ -335,27 +335,28 @@ public:
 
         tableint cur_point = 0;
         //for (auto& point_level : element_levels_) {
-        for (int i = 0; i< num_base; i++) {
+        for (tableint i = 0; i < num_base; i++) {
             tableint cur_point = i;
             int point_level = element_levels_[i];
             while(point_level > 1){
                 int skipLevel = 1;
                 int skip_to_level = point_level -2;
                 
-                auto curlevel_result = getNearestbyLevel(cur_point, getDataByInternalId(cur_point), cur_point, point_level);
+                auto curlevel_result = getNearestbyLevel(cur_point, point_level);
                 dist_t disx = getDisByLevel(cur_point, curlevel_result.second,point_level);
                 //float curlevel_density = curlevel_result.first;
 
                 while(skip_to_level >= 0){
                     
-                    auto skiplevel_result = getNearestbyLevel(cur_point, getDataByInternalId(cur_point), cur_point, skip_to_level);
+                    auto skiplevel_result = getNearestbyLevel(cur_point, skip_to_level);
                     //float skiplevel_density = skiplevel_result.first;
-                    dist_t constent1 = pow(levelCounts[point_level] / levelCounts[skip_to_level], 2); 
+                    dist_t constent1 = pow(static_cast<double>(levelCounts[point_level]) / levelCounts[skip_to_level], 2); 
+                    //TODO: AI says its possible for constant2_1 can overflow if variables are large
                     dist_t constent2_1 = pow(M_PI, 2 / pow(k_, getDatasizeLevel(point_level))); 
                     dist_t constent2 = pow(constent2_1 / k_, getDatasizeLevel(point_level) * (point_level - skip_to_level));
                     dist_t constent3 = 1;
                     for(int value = getDatasizeLevel(point_level); value <= getDatasizeLevel(skip_to_level)+1; value++){
-                        constent3 = constent3*(1/value);
+                        constent3 = constent3*(1.0 / static_cast<double>(value));
                     }
                     dist_t disy = getDisByLevel(cur_point, skiplevel_result.second,skip_to_level);
          
