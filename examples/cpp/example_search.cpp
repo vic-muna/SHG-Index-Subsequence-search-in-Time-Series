@@ -81,6 +81,14 @@ int main(int argc, char** argv) {
         }   
     }
 
+    /*
+    auto test = ts_index->searchKnn(data.data() + 5, 10, 10);
+    while (!test.empty()){
+        std::cout << test.top().first << ", " << test.top().second << std::endl;
+        test.pop();
+    }
+    */
+
     size_t temp = std::min<size_t>(num_windows, 100000);
     ts_index->buildShortcuts(temp);
 
