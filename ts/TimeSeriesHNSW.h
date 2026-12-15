@@ -945,5 +945,11 @@ public:
             enterpoint_node_ = window_idx;
             maxlevel_ = curlevel;
         }
+
+        /*
+        if (window_idx == 90) std::cout << "pass 1" << std::endl;
+        if (getDisByLevel(12, 12, 0) <= 0.0f) std::cout << "pass 2" << std::endl;
+        if (getDisByLevel(0, 1, 0) == getDisByLevel(1, 0, 0)) std::cout << "pass 3" << std::endl;
+        */
     }
 };
