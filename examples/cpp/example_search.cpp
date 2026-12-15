@@ -81,6 +81,9 @@ int main(int argc, char** argv) {
         }   
     }
 
+    size_t temp = std::min<size_t>(num_windows, 100000);
+    ts_index->buildShortcuts(temp);
+
     per.setTimeBuildindex(t.elapsed());
 
     std::string construction_res_path = "./results/" + dataset + "_" + algo +"_construction.txt";

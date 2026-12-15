@@ -53,7 +53,7 @@ public:
     pgm::DynamicPGMIndex<dist_t, int> Shortcuts;
     int shortcutsSize;
     std::vector<dist_t> denseDensity;
-    dist_t dis_bound;
+    dist_t dis_bound{0};
     
     std::default_random_engine level_generator_;
     double mult_{0.0}; // for random number/level generation
@@ -343,12 +343,15 @@ public:
                 int skip_to_level = point_level -2;
                 
                 auto curlevel_result = getNearestbyLevel(cur_point, point_level);
+                if (curlevel_result.second == cur_point) { point_level--; continue; }
+
                 dist_t disx = getDisByLevel(cur_point, curlevel_result.second,point_level);
                 //float curlevel_density = curlevel_result.first;
 
                 while(skip_to_level >= 0){
-                    
                     auto skiplevel_result = getNearestbyLevel(cur_point, skip_to_level);
+                    if (skiplevel_result.second == cur_point) break;
+
                     //float skiplevel_density = skiplevel_result.first;
                     dist_t constent1 = pow(static_cast<double>(levelCounts[point_level]) / levelCounts[skip_to_level], 2); 
                     //TODO: AI says its possible for constant2_1 can overflow if variables are large
@@ -382,13 +385,17 @@ public:
         }
         dis_bound = denseDensity[denseDensity.size()-1];
         shortcutsSize = Shortcuts.size(); 
+
+        if (!denseDensity.empty()) {
+            dis_bound = denseDensity.back();
+        }
    
     }
 
     //Given the entry data, query data, current level and calculate dis, then return the skipped level
     int levelsSkip(dist_t dis) const {
         
-        //if(dis > dis_bound) return 1;
+        if(dis > dis_bound) return 1;
         auto it = Shortcuts.lower_bound(dis);
         if(it == Shortcuts.end()) {return 1;}
         return it->second;
@@ -467,18 +474,12 @@ public:
                 }
             }
 
-            if (shortcutsSize < 100) {
-                level --;
-            } else {
-                int skip_to_level = level - levelsSkip(curdist);
-                //int skip_to_level = level - levelsSkip(getDisByLevel(query.query_Id, currObj, 0));
-                if (skip_to_level == level - 1){
-                    level --;
-                } else {
-                    level = (skip_to_level > 0) ? skip_to_level:0; 
+            if (shortcutsSize >= 100) {
+                int skip = levelsSkip(curdist);
+                if (skip > 1) {
+                    level -= (skip - 1);
+                    if (level < 1) level = 1; // for-loop's level-- will land on 0
                 }
-
-                if(skip_to_level == level) {level --;} 
             }
         }
     
