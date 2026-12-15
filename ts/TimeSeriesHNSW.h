@@ -402,7 +402,6 @@ public:
     }
 
     std::priority_queue<std::pair<dist_t, tableint>> searchKnnShortcuts(const float* query, size_t k, size_t ef) const {
-        // TODO: level skipping
         std::priority_queue<std::pair<dist_t, tableint>> result;
         if ((signed)enterpoint_node_ == -1) return result;
 
@@ -542,7 +541,7 @@ public:
 
     // calculates the distance between two datapoints in regards to the specified level
     dist_t getDisByLevel(tableint data1, tableint data2, int level) const {
-        if (level == 0) {
+        if (level == 0 || maxFixLevel_ == 0) {
             return ts_space_->distance_wrapper(data1, data2);
         }
 
@@ -570,7 +569,7 @@ public:
 
     // calculates the distance between two datapoints in regards to the specified level
     dist_t getDisByLevelQuery(const float* query_rep_data, tableint data2, int level) const {
-        if (level == 0) {
+        if (level == 0 || maxFixLevel_ == 0) {
             return ts_space_->query_distance(query_rep_data, data2);
         }
 
