@@ -1,10 +1,13 @@
 #pragma once
-#include "../hnswlib/hnswlib.h"
+
 #include "TimeSeriesSpace.h"
 #include <iostream>
 #include <stdexcept>
 #include <stdlib.h>
 #include <memory>
+
+#include "../hnswlib/hnswlib.h"
+#include "../pgm/pgm_index_dynamic.hpp"
 
 /*
 TimeSeriesHNSW sets up the memory layout for the index by allocating the contiguous Level 0 buffer 
@@ -46,9 +49,12 @@ public:
 
     size_t offsetLevel0_{0};
     size_t label_offset_{0};
-    
-    
 
+    pgm::DynamicPGMIndex<dist_t, int> Shortcuts;
+    int shortcutsSize;
+    std::vector<dist_t> denseDensity;
+    dist_t dis_bound{0};
+    
     std::default_random_engine level_generator_;
     double mult_{0.0}; // for random number/level generation
 
@@ -215,7 +221,6 @@ public:
     }
 
     std::priority_queue<std::pair<dist_t, tableint>> searchKnn(const float* query, size_t k, size_t ef) const {
-        // TODO: level skipping
         std::priority_queue<std::pair<dist_t, tableint>> result;
         if ((signed)enterpoint_node_ == -1) return result;
 
@@ -285,6 +290,195 @@ public:
                         currObj = cand;
                         changed = true;
                     }
+                }
+            }
+        }
+    
+        // Beam search on Level 0 with ef_search = std::max(ef, k)
+        size_t ef_search = std::max(ef, k);
+        auto top_candidates = searchBaseLayerQuery(currObj, rep.data(), ef_search);
+
+        while (top_candidates.size() > k) {
+            top_candidates.pop();
+        }
+
+        // Move the remaining k elements into the return queue
+        while (!top_candidates.empty()) {
+            result.emplace(top_candidates.top().first, top_candidates.top().second);
+            top_candidates.pop();
+        }
+        return result;
+    }
+
+    std::pair<dist_t, int> getNearestbyLevel(tableint curData, int level){
+        std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> top_candidates = 
+        searchBaseLayer(curData, curData, level); 
+
+        while(top_candidates.size() > 2) {top_candidates.pop();}
+
+        return top_candidates.top();      
+    }
+    
+    void buildShortcuts(size_t num_base){
+
+        std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> density_skipLevels;
+        
+        std::vector<int> levelCounts(maxlevel_+1, 0);
+        for(int l:element_levels_){
+            int l_ = l;
+            while(l_ >=0 ){
+                levelCounts[l_] ++;
+                l_ --;
+            }
+        } 
+        //density_skipLevels.emplace(0, maxlevel_-1);
+
+        tableint cur_point = 0;
+        //for (auto& point_level : element_levels_) {
+        for (tableint i = 0; i < num_base; i++) {
+            tableint cur_point = i;
+            int point_level = element_levels_[i];
+            while(point_level > 1){
+                int skipLevel = 1;
+                int skip_to_level = point_level -2;
+                
+                auto curlevel_result = getNearestbyLevel(cur_point, point_level);
+                if (curlevel_result.second == cur_point) { point_level--; continue; }
+
+                dist_t disx = getDisByLevel(cur_point, curlevel_result.second,point_level);
+                //float curlevel_density = curlevel_result.first;
+
+                while(skip_to_level >= 0){
+                    auto skiplevel_result = getNearestbyLevel(cur_point, skip_to_level);
+                    if (skiplevel_result.second == cur_point) break;
+
+                    //float skiplevel_density = skiplevel_result.first;
+                    dist_t constent1 = pow(static_cast<double>(levelCounts[point_level]) / levelCounts[skip_to_level], 2); 
+                    //TODO: AI says its possible for constant2_1 can overflow if variables are large
+                    dist_t constent2_1 = pow(M_PI, 2 / pow(k_, getDatasizeLevel(point_level))); 
+                    dist_t constent2 = pow(constent2_1 / k_, getDatasizeLevel(point_level) * (point_level - skip_to_level));
+                    dist_t constent3 = 1;
+                    for(int value = getDatasizeLevel(point_level); value <= getDatasizeLevel(skip_to_level)+1; value++){
+                        constent3 = constent3*(1.0 / static_cast<double>(value));
+                    }
+                    dist_t disy = getDisByLevel(cur_point, skiplevel_result.second,skip_to_level);
+         
+                    if(getDisByLevel(cur_point, curlevel_result.second,skip_to_level) <= disy*2 || pow(disx, getDatasizeLevel(point_level)) <= constent1*constent2*constent3* pow(disy,getDatasizeLevel(skip_to_level))){
+                        skipLevel++;
+                    }else {break;}
+
+                    skip_to_level --;
+                }
+
+                if(skipLevel > 1 || density_skipLevels.size() < ef_construction_){
+                    density_skipLevels.emplace(-disx, skipLevel);
+                }
+
+                point_level --;
+            }
+        }
+
+        while(density_skipLevels.size()){
+            Shortcuts.insert_or_assign(-density_skipLevels.top().first, density_skipLevels.top().second);
+            denseDensity.push_back(-density_skipLevels.top().first);
+            density_skipLevels.pop();
+        }
+        dis_bound = denseDensity[denseDensity.size()-1];
+        shortcutsSize = Shortcuts.size(); 
+
+        if (!denseDensity.empty()) {
+            dis_bound = denseDensity.back();
+        }
+   
+    }
+
+    //Given the entry data, query data, current level and calculate dis, then return the skipped level
+    int levelsSkip(dist_t dis) const {
+        
+        if(dis > dis_bound) return 1;
+        auto it = Shortcuts.lower_bound(dis);
+        if(it == Shortcuts.end()) {return 1;}
+        return it->second;
+    }
+
+    std::priority_queue<std::pair<dist_t, tableint>> searchKnnShortcuts(const float* query, size_t k, size_t ef) const {
+        // TODO: level skipping
+        std::priority_queue<std::pair<dist_t, tableint>> result;
+        if ((signed)enterpoint_node_ == -1) return result;
+
+        // Precompute query stats once
+        float mu_q;
+        float sigma_q;
+        computeQueryStats(query, window_size_, mu_q, sigma_q);
+
+        std::vector<float> rep;     // will hold z-normalized values for a window
+        rep.reserve(data_rep_size_ + window_size_);
+
+        float inv_sigma = (sigma_q > 1e-6f) ? (1.0f / sigma_q) : 0.0f;
+        for (size_t i = 0; i < window_size_; ++i) {
+            rep.push_back((query[i] - mu_q) * inv_sigma);
+        }
+
+        int previous_level_pos = 0;
+
+        for (int cur_lev = 1; cur_lev <= maxFixLevel_; cur_lev++){
+            int previous_level_size = getDatasizeLevel(cur_lev-1);
+
+            for (int i = 0; i < previous_level_size; i += k_){
+                float sum = 0;
+
+                if (i+k_ > previous_level_size){     // This if part comes if the remainder is not divisible by k_. Otherwise same as else block
+
+                    for (int j = i; j < previous_level_size; j++) sum += rep[previous_level_pos + j];
+                    float var = float(sum) / float(previous_level_size-i);
+                    rep.push_back(var);
+
+                } else {      // This step is Piecewise Aggregate Approximation / PAA -> it calculates the higher level values for the current window
+                    
+                    for (int j = i; j < i + k_; j++){
+                        sum += rep[previous_level_pos + j];
+                    }                    
+                    
+                    float var = float(sum) / float(k_);
+                    rep.push_back(var);
+                }
+
+            }
+            previous_level_pos += previous_level_size;      // goes through all levels above 0
+        }
+
+
+        // Greedy descent from maxlevel_ down to Level 1
+        tableint currObj = enterpoint_node_;
+        dist_t curdist;
+        
+        for (int level = maxlevel_; level > 0; level--) {
+
+            curdist = getDisByLevelQuery(rep.data(), currObj, level);
+
+            bool changed = true;
+            while (changed) {
+                changed = false;
+                linklistsizeint *data = get_linklist(currObj, level);
+                int size = getListCount(data);
+                tableint *datal = (tableint *)(data + 1);
+            
+                for (int i = 0; i < size; i++) {
+                    tableint cand = datal[i];
+                    dist_t d = getDisByLevelQuery(rep.data(), cand, level);
+                    if (d < curdist) {
+                        curdist = d;
+                        currObj = cand;
+                        changed = true;
+                    }
+                }
+            }
+
+            if (shortcutsSize >= 100) {
+                int skip = levelsSkip(curdist);
+                if (skip > 1) {
+                    level -= (skip - 1);
+                    if (level < 1) level = 1; // for-loop's level-- will land on 0
                 }
             }
         }
