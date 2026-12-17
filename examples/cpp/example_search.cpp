@@ -45,82 +45,74 @@ int main(int argc, char** argv) {
     }
     
 
-    // ------------------------------  STEP 2: Initial the index ------------------------------ 
+    Performance per;
+    Timer t;
+
+    // ------------------------------  STEP 2: Initial the index (Preprocessing) ------------------------------
     TimeSeriesHNSW<float>* ts_index = nullptr;
     hnswlib::HEDS<float>* alg_hnsw = nullptr;
     std::unique_ptr<TimeSeriesSpace> ts_space_ptr;
 
-    // Initing index
-    if (algo == "heds")
-    {
+    t.restart();
+    if (algo == "heds") {
         hnswlib::L2Space space(window_size);
-        hnswlib::HEDS<float>* alg_hnsw;
-    } 
-    else if (algo == "ts_index")
-    {
+    } else if (algo == "ts_index") {
+        // TimeSeriesSpace precomputes means_ and stds_ for all windows -> Preprocessing time
         ts_space_ptr = std::make_unique<TimeSeriesSpace>(data.data(), window_size, num_total_floats);
         ts_index = new TimeSeriesHNSW<float>(ts_space_ptr.get(), window_size, num_windows, M);
-    } 
-    else
-    {
+    } else {
         throw std::runtime_error("algo is an unknown value.");
     }
-    
-    // ------------------------------  STEP 3: Build the index ------------------------------ 
-    Performance per;
-    Timer t;
+    double preprocessing_time = t.elapsed();
 
-    std::cout <<  "maxFixLevel_ : " <<  ts_index->maxFixLevel_ << " " << "rep_size: " << ts_index->data_rep_size_ << std::endl;
-    std::cout << std::endl;
+    std::cout << "maxFixLevel_ : " << ts_index->maxFixLevel_
+              << " rep_size: " << ts_index->data_rep_size_ << std::endl;
 
+    // ------------------------------  STEP 3: Build the index (Insertion) ------------------------------
     t.restart();
-    for(size_t i = 0; i < num_windows; ++i){
-        if(algo == "ts_index"){
-            std::cout << "Insert: " << i << std::endl;
+    for (size_t i = 0; i < num_windows; ++i) {
+        if (algo == "ts_index") {
             ts_index->addDataPoint(i);
-        }   
+        }
     }
+    double build_index_time = t.elapsed();
 
-    /*
-    auto test = ts_index->searchKnn(data.data() + 5, 10, 10);
-    while (!test.empty()){
+    // ------------------------------  STEP 4: Build shortcuts ------------------------------
+    t.restart();
+    if (algo == "ts_index") {
+        size_t temp = std::min<size_t>(num_windows, 100000);
+        ts_index->buildShortcuts(temp);
+    }
+    double build_shortcuts_time = t.elapsed();
+
+    // ------------------------------  STEP 5: Log results ------------------------------
+    std::string construction_res_path = "./results/" + dataset + "_" + algo + "_construction.txt";
+    std::ofstream construction_res(construction_res_path);
+
+    std::cout << "Preprocessing Time: " << preprocessing_time << " [s]" << std::endl;
+    construction_res << "Preprocessing Time: " << preprocessing_time << " [s]" << std::endl;
+    std::cout << "Build Index Time : " << build_index_time << " [s]" << std::endl;
+    construction_res << "Build Index Time : " << build_index_time << " [s]" << std::endl;
+    std::cout << "Build shortcut time: " << build_shortcuts_time << " [s]" << std::endl;
+    construction_res << "Build shortcut time: " << build_shortcuts_time << " [s]" << std::endl;
+
+    std::cout << "Levels of HNSW: " << ts_index->maxlevel_ << std::endl;
+    std::cout << "Num of elements: " << num_windows << std::endl;
+    std::cout << "Memory cost of shortcuts: " << ts_index->Shortcuts.size_in_bytes() << " [bytes]" << std::endl;
+
+    construction_res << "Levels of HNSW: " << ts_index->maxlevel_ << std::endl;
+    // Only uncomment the next line if your index class implements indexFileSize()
+    // construction_res << "Memory cost: " << (ts_index->indexFileSize(num_windows)) / (1024.0 * 1024.0) << " [MB]" << std::endl;
+    construction_res << "Memory cost of shortcuts: " << ts_index->Shortcuts.size_in_bytes() << " [bytes]" << std::endl;
+    construction_res.close();
+
+    // ------------------------------  STEP 6: Self-query test (untimed) ------------------------------
+    auto test = ts_index->searchKnnShortcuts(data.data() + 5, 10, 10);
+    while (!test.empty()) {
         std::cout << test.top().first << ", " << test.top().second << std::endl;
         test.pop();
     }
-    */
-
-    size_t temp = std::min<size_t>(num_windows, 100000);
-    ts_index->buildShortcuts(temp);
-
-    per.setTimeBuildindex(t.elapsed());
-
-    std::string construction_res_path = "./results/" + dataset + "_" + algo +"_construction.txt";
-    std::ofstream construction_res(construction_res_path);
-
-    std::cout << "Build Index Time : " << per.getTimeBuildindex() << " [s]" << std::endl;
-    construction_res << "Build Index Time : " << per.getTimeBuildindex() << " [s]" << std::endl;
-    std::cout << "Preprocessing Time: " << per.getTimePreprocessing() << " [s]" << std::endl;
-    construction_res << "Preprocessing Time: " << per.getTimePreprocessing() << " [s]" << std::endl;
-
-    t.restart();
-    //std::cout << "max Level: " << *std::max_element(alg_hnsw->element_levels_.begin(),alg_hnsw->element_levels_.end()) << " min Level: " << *std::min_element(alg_hnsw->element_levels_.begin(),alg_hnsw->element_levels_.end()) << " maxFix" << alg_hnsw->maxFixLevel_ << std::endl;
-    if(algo == "heds"){
-        //alg_hnsw->buildShortcuts(num_base);
-    }
-    per.setTimeShortcut(t.elapsed());
-
-    /*
-    // std::cout << "Tree height: " << alg_hnsw->maxlevel_ << std::endl;
-    // std::cout << "Num of elements: " << num_base << std::endl;
-    //std::cout << "Build shortcut time: " << per.getTimeShortcut() << std::endl;
-    construction_res << "Levels of HNSW: " << alg_hnsw->maxlevel_ << std::endl;
-    construction_res << "Build shortcut time: " << per.getTimeShortcut() << std::endl;
-    //std::cout << "Memory cost: " << (alg_hnsw->indexFileSize(num_base))/ (1024.0 * 1024.0) << std::endl;
-    construction_res << "Memory cost: " << (alg_hnsw->indexFileSize(num_base))/ (1024.0 * 1024.0) << std::endl;
-    construction_res << "Memory cost of shortcuts: " << (alg_hnsw->Shortcuts.size_in_bytes()) << std::endl;
-    construction_res.close();
-    */
-    // ------------------------------  STEP 3: Load the query and groundtruth ------------------------------
+    
     /*
     std::string search_res_path = "./results/" + dataset + "_" + algo + "_"+std::to_string(K)+"_search.txt";
     std::ofstream search_res(search_res_path);

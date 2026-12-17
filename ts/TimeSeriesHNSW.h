@@ -383,7 +383,6 @@ public:
             denseDensity.push_back(-density_skipLevels.top().first);
             density_skipLevels.pop();
         }
-        dis_bound = denseDensity[denseDensity.size()-1];
         shortcutsSize = Shortcuts.size(); 
 
         if (!denseDensity.empty()) {
