@@ -1,2 +1,5 @@
-Build Index Time : 3e-06 [s]
-Preprocessing Time: 0 [s]
+Preprocessing Time: 0.000789 [s]
+Build Index Time : 0.014865 [s]
+Build shortcut time: 7e-06 [s]
+Levels of HNSW: 1
+Memory cost of shortcuts: 696 [bytes]

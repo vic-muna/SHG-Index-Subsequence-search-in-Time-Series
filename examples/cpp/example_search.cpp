@@ -1,6 +1,7 @@
 #include "../../hnswlib/hnswlib.h"
 #include "../../ts/TimeSeriesHNSW.h"
 #include "../../ts/TimeSeriesSpace.h"
+#include "../../metrics.h"
 
 int main(int argc, char** argv) {
 
@@ -112,36 +113,36 @@ int main(int argc, char** argv) {
         std::cout << test.top().first << ", " << test.top().second << std::endl;
         test.pop();
     }
-    
-    /*
-    std::string search_res_path = "./results/" + dataset + "_" + algo + "_"+std::to_string(K)+"_search.txt";
+    // ------------------------------  STEP 7: Query Benchmark ------------------------------
+    std::string search_res_path = "./results/" + dataset + "_" + algo + "_" + std::to_string(K) + "_search.txt";
     std::ofstream search_res(search_res_path);
+    search_res << "query_id time_s recall\n";
 
-    alg_hnsw->resultsProcessing.assign(num_base * (alg_hnsw->maxlevel_+1),-1);
-    for(int i = 0; i< num_windows; i++){
-        alg_hnsw->addDataPoint(queryVectors[i], num_base+i, -1, per);
+    size_t num_queries = std::min<size_t>(num_windows, 1000); // cap for quick test runs, or use query_vectors.size()
+    double total_time = 0.0;
+    double total_recall = 0.0;
 
-        Query query(num_base+i, K);
-        std::cout << "query:" << i << std::endl;
+    auto groundtruth = computeGroundTruth<hnswlib::tableint>(*ts_space_ptr, data.data(), num_windows, num_queries, K);
+
+    for (size_t i = 0; i < num_queries; ++i) {
+        const float* q_ptr = data.data() + i; // replace with query_vectors[i].data() when using separate queries
+
         t.restart();
-        std::priority_queue<std::pair<float, hnswlib::labeltype>> result;
-        result = alg_hnsw->searchKnnShortcuts(query);
-        query.setQueryTime(t.elapsed());
-        query.setRecall(calculateRecall(i, K, result, groundtruth));
+        auto result = ts_index->searchKnnShortcuts(q_ptr, K, ef_construction);
+        double q_time = t.elapsed();
 
-        std:: cout << " time: " << query.getQueryTime() << " Recall: " << query.getRecall()  << std::endl;
-        //search_res << query.getQueryTime() << " " << query.getRecall() << " " << query.getNumofDis() << " " << query.getNumofDisBase() << " " << float(query.getNumofScanned()/query.getNumofDis()) << " " << query.getNumofLevelsSkip() << std::endl;
-        //search_res << query.getQueryTime() << " " << query.getRecall() << " " << query.getNumofDis() << " " << query.getNumofDisBase() << " " << alg_hnsw->purneNumDis << " " << alg_hnsw->purneBaseNumDis <<" " << query.getNumofLevelsSkip()<<" " << float(query.getNumofScanned()/query.getNumofDis()) << std::endl;
-        //search_res << query.getQueryTime() << " " << query.getRecall() << " " << query.getNumofDis() << " " << query.getNumofDisBase() << " " << alg_hnsw->purneNumDis << " " << alg_hnsw->purneBaseNumDis << std::endl;
-        std::fill(alg_hnsw->resultsProcessing.begin(), alg_hnsw->resultsProcessing.end(),-1);
+        double recall = calculateRecall(i, K, result, groundtruth);
+        total_time += q_time;
+        total_recall += recall;
+
+        search_res << i << " " << q_time << " " << recall << "\n";
     }
-    // search_res.close();
+    search_res.close();
 
-    clear_2d_array(queryVectors, num_windows);
-    clear_2d_array(groundtruth, num_windows);
-    clear_2d_array(data, num_base); 
-    */
-    
-    //delete ts_index;
+    std::cout << "Avg Query Time: " << (total_time / num_queries) << " [s]" << std::endl;
+    std::cout << "Avg Recall@" << K << ": " << (total_recall / num_queries) << std::endl;
+
+    // ------------------------------  STEP 8: Cleanup ------------------------------
+    delete ts_index;
     return 0;
 }
